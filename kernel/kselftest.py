@@ -348,13 +348,14 @@ class kselftest(Test):
             self.log.error(summary_msg)
             self.fail(f"Testcase failed during selftests. Total failed tests: {len(self.failed_tests)}")
 
-    def run_cmd(self, cmd):
+    def run_cmd(self, cmd, shell=False):
         """
         Run the command:
         Ex: ./ksm_tests -M
         """
         try:
-            self.result = process.run(cmd, ignore_status=False, sudo=True)
+            self.result = process.run(cmd, ignore_status=False, sudo=True,
+                                      shell=shell)
             self.log.info(self.result)
         except process.CmdError as details:
             self.fail("Command %s failed: %s" % (cmd, details))
@@ -397,8 +398,17 @@ class kselftest(Test):
         Execute the kernel cpufreq selftests
         """
         os.chdir(self.sourcedir)
-        cmd = "./main.sh -t " + self.test_mode
-        self.run_cmd(cmd)
+        # main.sh prints every sysfs file it reads; sptest2 reads them 101
+        # times per policy, concurrently, which is several hundred thousand
+        # lines on a host with hundreds of CPUs. Streaming that through
+        # process.run() logs it line by line (~100 lines/s), so the test
+        # takes hours. Write it to a file in the test output dir instead.
+        out_file = os.path.join(self.outputdir,
+                                "cpufreq_%s.log" % self.test_mode)
+        cmd = "./main.sh -t %s > %s 2>&1" % (self.test_mode, out_file)
+        self.run_cmd(cmd, shell=True)
+        self.log.info("main.sh output saved to %s (%d lines)", out_file,
+                      sum(1 for _ in open(out_file, errors="replace")))
 
     def amd_pstate(self):
         """
