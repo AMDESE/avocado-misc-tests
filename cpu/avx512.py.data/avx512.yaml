@@ -23,3 +23,15 @@ avx512_expected_flags:
     - avx512_vnni
     - avx512_bitalg
     - avx512_vpopcntdq
+  zen6:
+    - avx512f
+    - avx512dq
+    - avx512ifma
+    - avx512cd
+    - avx512bw
+    - avx512vl
+    - avx512vbmi
+    - avx512_vbmi2
+    - avx512_vnni
+    - avx512_bitalg
+    - avx512_vpopcntdq
