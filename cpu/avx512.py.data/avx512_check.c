@@ -93,6 +93,11 @@ static const struct avx512_flag avx512_flags[] = {
 	{ "avx512_vnni",       0x7, 0x0, 'c', 11 },
 	{ "avx512_bitalg",     0x7, 0x0, 'c', 12 },
 	{ "avx512_vpopcntdq", 0x7, 0x0, 'c', 14 },
+	/* Leaf 7, subleaf 0, EDX */
+	{ "avx512_vp2intersect", 0x7, 0x0, 'd',  8 },
+	{ "avx512_fp16",      0x7, 0x0, 'd', 23 },
+	/* Leaf 7, subleaf 1, EAX */
+	{ "avx512_bf16",      0x7, 0x1, 'a',  5 },
 };
 
 #define NR_FLAGS (sizeof(avx512_flags) / sizeof(avx512_flags[0]))
@@ -163,6 +168,9 @@ extern int test_avx512vbmi2_all(void);
 extern int test_avx512vnni_all(void);
 extern int test_avx512bitalg_all(void);
 extern int test_avx512vpopcntdq_all(void);
+extern int test_avx512bf16_all(void);
+extern int test_avx512vp2intersect_all(void);
+extern int test_avx512fp16_all(void);
 
 /* ------------------------------------------------------------------ */
 /* Dispatch table: maps flag name -> functional test suite             */
@@ -186,6 +194,9 @@ static const struct func_test func_tests[] = {
 	{ "avx512_vnni",        "avx512_vnni",        test_avx512vnni_all },
 	{ "avx512_bitalg",      "avx512_bitalg",      test_avx512bitalg_all },
 	{ "avx512_vpopcntdq",   "avx512_vpopcntdq",   test_avx512vpopcntdq_all },
+	{ "avx512_bf16",        "avx512_bf16",        test_avx512bf16_all },
+	{ "avx512_vp2intersect", "avx512_vp2intersect", test_avx512vp2intersect_all },
+	{ "avx512_fp16",        "avx512_fp16",        test_avx512fp16_all },
 };
 
 #define NR_FUNC_TESTS (sizeof(func_tests) / sizeof(func_tests[0]))

@@ -11,7 +11,10 @@ SRCS = avx512_check.c \
        test_avx512vbmi2.c \
        test_avx512vnni.c \
        test_avx512bitalg.c \
-       test_avx512vpopcntdq.c
+       test_avx512vpopcntdq.c \
+       test_avx512bf16.c \
+       test_avx512vp2intersect.c \
+       test_avx512fp16.c
 
 OBJS = $(SRCS:.c=.o)
 

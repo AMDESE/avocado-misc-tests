@@ -11,6 +11,7 @@ avx512_expected_flags:
     - avx512_vnni
     - avx512_bitalg
     - avx512_vpopcntdq
+    - avx512_bf16
   zen5:
     - avx512f
     - avx512dq
@@ -23,6 +24,8 @@ avx512_expected_flags:
     - avx512_vnni
     - avx512_bitalg
     - avx512_vpopcntdq
+    - avx512_bf16
+    - avx512_vp2intersect
   zen6:
     - avx512f
     - avx512dq
@@ -35,3 +38,6 @@ avx512_expected_flags:
     - avx512_vnni
     - avx512_bitalg
     - avx512_vpopcntdq
+    - avx512_bf16
+    - avx512_vp2intersect
+    - avx512_fp16
