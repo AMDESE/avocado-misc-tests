@@ -23,7 +23,7 @@ import pathlib
 from avocado import Test
 from avocado.core.exceptions import TestCancel, TestFail
 from avocado.utils import build, cpu, dmesg, memory, pci, process
-from avocado.utils import distro, linux_modules
+from avocado.utils import distro, linux_modules, genio
 from avocado.utils import archive, git
 from avocado.utils.software_manager.manager import SoftwareManager
 
@@ -46,6 +46,7 @@ class kselftest(Test):
         ('/sys/module/vfio_iommu_type1/parameters/allow_unsafe_interrupts',
          'vfio_iommu_type1', 'vfio type1 tests may fail'),
     )
+    VFIO_SRIOV_PARAM = '/sys/module/vfio_pci/parameters/enable_sriov'
 
     def find_match(self, match_str, line, results_path=None):
         match = re.search(match_str, line)
@@ -90,6 +91,7 @@ class kselftest(Test):
         smg = SoftwareManager()
         self.comp = self.params.get('comp', default='')
         self._iommu_hp_restore = None
+        self._vfio_sriov_restore = False
         self.kexec_symlink_created = False
         self.kexec_kernel_version = None
         self.subtest = self.params.get('subtest', default='')
@@ -572,6 +574,14 @@ class kselftest(Test):
                 self.log.warn('%s not found; hugetlb vfio tests may fail',
                               hp_path)
 
+            try:
+                if genio.read_one_line(self.VFIO_SRIOV_PARAM) != 'Y':
+                    genio.write_one_line(self.VFIO_SRIOV_PARAM, 'Y')
+                    self._vfio_sriov_restore = True
+            except OSError as err:
+                self.log.warn('Could not enable vfio-pci SR-IOV at %s: %s',
+                              self.VFIO_SRIOV_PARAM, err)
+
             setup = os.path.join(self.sourcedir, 'vfio/scripts/setup.sh')
             if not os.path.isfile(setup):
                 self.cancel("vfio setup script not found at %s" % setup)
@@ -624,6 +634,15 @@ class kselftest(Test):
             if os.path.isfile(cleanup):
                 process.run('bash %s %s' % (cleanup, self.pci_device),
                             shell=True, sudo=True, ignore_status=True)
+        if self._vfio_sriov_restore:
+            try:
+                genio.write_one_line(self.VFIO_SRIOV_PARAM, 'N')
+                self.log.info('Restored enable_sriov to N via %s',
+                              self.VFIO_SRIOV_PARAM)
+            except OSError as err:
+                self.log.warn('Could not restore enable_sriov to N at %s: %s',
+                              self.VFIO_SRIOV_PARAM, err)
+            self._vfio_sriov_restore = False
         # Only remove the symlink if we created it and we have the exact kernel version
         if (getattr(self, 'kexec_symlink_created', False) and getattr(self, 'kexec_kernel_version', None) and self.comp == "kexec"):
             vmlinuz_path = f"/boot/vmlinuz-{self.kexec_kernel_version}"
