@@ -1,0 +1,35 @@
+# Test data for apei_thr_limit.py
+#
+# Validates commit eeb3f76d73ba ("x86/mce: Save and use APEI corrected
+# threshold limit"): the MCA thresholding limit reported by the BIOS through
+# the APEI HEST IA32 Corrected Machine Check entry becomes the OS-managed
+# threshold limit, clamped to THRESHOLD_MAX, and remains overridable via sysfs.
+#
+# RUN THIS TEST FROM A FRESH BOOT. It checks the limit the kernel established
+# at init, read back from sysfs where it can also be written at runtime, so a
+# threshold_limit changed since boot reports a failure that is not a kernel
+# bug. Reboot before re-running if anything has modified one.
+#
+# threshold_max - THRESHOLD_MAX from arch/x86/kernel/cpu/mce/amd.c (0xFFF).
+# get_thr_limit() returns min(<APEI limit>, THRESHOLD_MAX) and falls back to
+# THRESHOLD_MAX when APEI reported nothing or zero. store_threshold_limit()
+# clamps sysfs writes to [1, THRESHOLD_MAX].
+#
+# hest_table - path to the raw ACPI HEST. Used for the independent cross-check
+# of notify.error_threshold_value against the value the kernel logged. Root
+# only, so it is read as root.
+#
+# override_limit - value written by test_sysfs_override to prove the APEI limit
+# is a default rather than a lock. Must be within [1, threshold_max]. If it
+# happens to equal the current limit the test picks a neighbouring value so the
+# write is observable. The original value is restored before the test ends.
+#
+# max_cpus - how many MCE-capable CPUs to sample. Every CPU exposes one
+# threshold_limit file per threshold block, so a full sweep is thousands of
+# sysfs reads on a large system. Set to 0 to check every CPU. Sampling is
+# always reported in the test log, never silent.
+
+threshold_max: 0xFFF
+hest_table: /sys/firmware/acpi/tables/HEST
+override_limit: 100
+max_cpus: 8

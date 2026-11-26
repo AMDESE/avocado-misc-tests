@@ -1,11 +1,14 @@
-# AMD SMCA tests
+# AMD MCA tests
 
-This directory holds AMD Scalable MCA (SMCA) tests:
+This directory holds AMD Machine Check Architecture (MCA) tests, most of them
+specific to Scalable MCA (SMCA):
 
 * `smca_bank_types.py` - bank-type recognition, sysfs naming and decode across
   every known bank type (see below).
 * `smca_thr_interrupt.py` - SMCA Corrected Error Interrupt support
-  (see "SMCA Corrected Error Interrupt test" at the end of this file).
+  (see "SMCA Corrected Error Interrupt test" below).
+* `apei_thr_limit.py` - the MCA thresholding limit reported by the BIOS through
+  APEI (see "APEI corrected error threshold limit test" below).
 
 # AMD SMCA bank types test
 
@@ -169,4 +172,121 @@ requires firmware-side stimulus.
 ```bash
 avocado run --max-parallel-tasks=1 ras/amd/smca_thr_interrupt.py \
     -m ras/amd/smca_thr_interrupt.py.data/smca_thr_interrupt.yaml
+```
+
+---
+
+# APEI corrected error threshold limit test
+
+`apei_thr_limit.py` validates commit `eeb3f76d73ba`
+("x86/mce: Save and use APEI corrected threshold limit").
+
+> **Run this test from a fresh boot.** It checks the threshold limit the
+> kernel established at init, read back from `threshold_limit` in sysfs -
+> which `store_threshold_limit()` also makes writable at runtime. Anything
+> that changed a block since boot (a previous `test_sysfs_override` whose
+> restore did not complete, a tuning script, a manual `echo`) makes the
+> comparison report a failure that is not a kernel bug. A reboot is the only
+> way to put every block back on the APEI-derived default. A fresh boot also
+> guarantees the kernel log still holds the message carrying the saved limit.
+
+The MCA thresholding limit is a policy decision, and many platforms let the
+user pick one in the BIOS. That value is reported through the APEI HEST IA32
+Corrected Machine Check entry (`notify.error_threshold_value`). Before this
+commit the OS-managed limit was always `THRESHOLD_MAX` (`0xFFF`) and the BIOS
+value was ignored.
+
+The kernel side has three pieces:
+
+| File | Change |
+|------|--------|
+| `arch/x86/kernel/acpi/apei.c` | `arch_apei_enable_cmcff()` passes `notify.error_threshold_value` to `mce_save_apei_thr_limit()` |
+| `arch/x86/kernel/cpu/mce/threshold.c` | stores it and logs `mce: HEST corrected error threshold limit: <N>` |
+| `arch/x86/kernel/cpu/mce/amd.c` | `get_thr_limit()` returns `min(<N>, THRESHOLD_MAX)`, falling back to `THRESHOLD_MAX` when `<N>` is absent or `0` |
+
+APEI is parsed *after* MCE is initialized, so `allocate_threshold_blocks()`
+also calls `mce_threshold_block_init()` to reprogram each block with the
+limit that APEI reported.
+
+## Sub-tests
+
+* `test_threshold_limit_matches_apei` - the core contract. Every
+  `threshold_limit` file under
+  `machinecheck<cpu>/<bank>/<block>/` must equal
+  `min(<APEI limit>, THRESHOLD_MAX)`, or `THRESHOLD_MAX` when the kernel
+  reported no usable limit. Needs no error injection. If no limit was logged
+  the test consults the raw HEST before concluding: an *enabled* corrected
+  machine check entry with no corresponding kernel message is a FAIL (the
+  value was not picked up), while no entry at all simply means the fallback
+  applies.
+* `test_hest_limit_matches_kernel` - the independent half. Walks
+  `/sys/firmware/acpi/tables/HEST` directly and compares
+  `notify.error_threshold_value` with the value the kernel logged. The walk
+  mirrors `hest_parse_cmc()`/`arch_apei_enable_cmcff()`: each enabled CMC entry
+  overwrites the saved value and the first *disabled* one ends the walk. This
+  catches the kernel reading the wrong field, which the sysfs check alone
+  cannot see. Any difficulty reading or walking the table is a CANCEL, never a
+  FAIL.
+* `test_sysfs_override` - the APEI value is a default, not a lock: writing
+  `threshold_limit` must still change it. One block is modified and restored;
+  a failed restore is reported as a FAIL because the other sub-tests compare
+  against the APEI limit.
+
+## Requirements
+
+* AMD processor. `mce_save_apei_thr_limit()` is generic, but `get_thr_limit()`
+  is consumed by `arch/x86/kernel/cpu/mce/amd.c`.
+* `CONFIG_X86_MCE_AMD`, `CONFIG_X86_MCE_THRESHOLD`, `CONFIG_ACPI_APEI`.
+* A platform HEST with an IA32 Corrected Machine Check entry. Without one the
+  APEI-specific sub-test CANCELs and the core sub-test verifies the
+  `THRESHOLD_MAX` fallback.
+* Root or passwordless sudo, checked once in `setUp`. It is needed for
+  `dmesg`, for reading the raw HEST (`/sys/firmware/acpi/tables/` is
+  root-only) and for the sysfs override. Privileged calls use avocado's
+  `process.run(sudo=True)`, which adds `sudo -n` only when not root. The
+  `threshold_limit` files themselves are world readable.
+* `acpi_disable_cmcff` must **not** be on the kernel command line; with it the
+  HEST CMC entries never reach the arch hook. The test detects this and
+  cancels or adjusts its expectation rather than failing.
+* The same holds for `hest_disable`, which stops `acpi_hest_init()` before it
+  walks the table. The raw HEST is still readable then, so the test checks
+  the command line rather than reporting a missed limit.
+
+## Inputs (`apei_thr_limit.py.data/apei_thr_limit.yaml`)
+
+* `threshold_max` - `THRESHOLD_MAX` (`0xFFF`), the clamp applied by
+  `get_thr_limit()` and by `store_threshold_limit()`.
+* `hest_table` - path to the raw ACPI HEST.
+* `override_limit` - value written by `test_sysfs_override` (default `100`).
+  Must be within `[1, threshold_max]`; a value equal to the current limit is
+  nudged so the write is observable.
+* `max_cpus` - number of MCE-capable CPUs to sample (default 8; `0` = every
+  CPU). Every CPU exposes one `threshold_limit` file per threshold block, so a
+  full sweep is thousands of sysfs reads on a large system. Sampling is always
+  reported in the log, never silent.
+
+## Limitations
+
+* The saved limit is kernel-internal; the only userspace view of the value the
+  kernel took from APEI is the boot message. If the log ring buffer has wrapped
+  past boot, the affected sub-tests CANCEL (inconclusive) rather than fail.
+* The test compares against the **boot-time** limit, so it must run on a
+  system whose `threshold_limit` files have not been written since boot - see
+  the fresh-boot note at the top of this section. `test_sysfs_override`
+  restores what it changes and fails loudly if the restore does not take, but
+  Avocado gives no ordering guarantee between sub-tests, so reboot before
+  re-running after any such failure.
+* HEST is walked with fixed error-source sizes taken from
+  `include/acpi/actbl1.h`. An error source type newer than that table ends the
+  walk with a CANCEL rather than a wrong answer.
+
+## Running
+
+```bash
+avocado run --max-parallel-tasks=1 ras/amd/apei_thr_limit.py \
+    -m ras/amd/apei_thr_limit.py.data/apei_thr_limit.yaml
+
+# the core contract only, on every CPU:
+avocado run "ras/amd/apei_thr_limit.py:ApeiThrLimit.\
+test_threshold_limit_matches_apei" -p max_cpus=0
 ```
