@@ -79,7 +79,7 @@ class kselftest(Test):
         else:
             self.cancel("sysfs cpufreq directory is not loaded")
         self.log.info("CPUFreq driver: %s" % cpufreq_drv)
-        if cpufreq_drv != driver:
+        if not cpufreq_drv.startswith(driver):
             self.cancel(f"kselftests cpufreq tests expected to run using\
                     the {driver} driver. Check if {driver} driver is configured on the system.")
 

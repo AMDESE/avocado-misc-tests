@@ -1,0 +1,13 @@
+type: 'custom'
+linux_dir: '/home/amd/linux'
+kself_args: 'summary=1'
+
+component: !mux
+    #The amd-pstate tests have been enhanced to validate CPPC Performance Priority feature.
+    #When the feature is enabled, the following entry is logged in dmesg:
+    #     amd_pstate_ut: 8 amd_pstate_ut_check_floor_freq
+    amd-pstate:
+      comp: "amd-pstate"
+      tests: !mux
+      basic:
+        test: "basic"
