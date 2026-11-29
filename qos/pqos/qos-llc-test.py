@@ -114,12 +114,23 @@ class Pqos(Test):
 
         #command = "taskset -c 0 ./memtester-4.5.1/memtester 100M"
         command = "taskset -c 0 memtester 100M"
-        subprocess.Popen(command.split(), stdin=subprocess.PIPE, stdout=subprocess.PIPE)
+        # memtester prints progress all the time. Nobody reads a PIPE here, so
+        # once the pipe buffer is full memtester blocks in write(), stops
+        # touching its buffer and the LLC occupancy decays (on a 128 MB L3 it
+        # stays near 40 MB instead of the allocated 64 MB). Discard the output
+        # and stop memtester when the measurement is done.
+        memtester = subprocess.Popen(command.split(), stdin=subprocess.DEVNULL,
+                                     stdout=subprocess.DEVNULL,
+                                     stderr=subprocess.DEVNULL)
 
         logging.info("Monitoring LLC through PQOS. Execute pqos -m llc:0-5")
         logging.info("Check %s for output of the PQOS monitoring" %log_file)
         os.environ['LD_LIBRARY_PATH'] = '/usr/local/lib'
-        (exitcode, _, _) = CommonLib.Run("pqos -m llc:0 -t 120 -u text -o %s" %log_file)
+        try:
+            (exitcode, _, _) = CommonLib.Run("pqos -m llc:0 -t 120 -u text -o %s" %log_file)
+        finally:
+            memtester.terminate()
+            memtester.wait()
         assert exitcode == 0
         (_, stdout, _) = CommonLib.Run(["cat /sys/devices/system/cpu/cpu0/cache/index3/size|awk -F'[^0-9]*' '{print $1}'"])
         half_cache = float(stdout) / 2
