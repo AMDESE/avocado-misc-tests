@@ -1,0 +1,3 @@
+# Set to "yes" on kernels that enable FRED by default (v7.1+ or distro backports),
+# so that a missing 'fred' flag on every CPU is reported as a failure.
+fred_default_on: "no"
