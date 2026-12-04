@@ -22,8 +22,52 @@ and rescan is used to form sub-tests that test and exercise iommu code.
 import os
 from avocado import Test
 from avocado.utils import process
-from avocado.utils import pci, genio
+from avocado.utils import cpu, pci, genio
 from avocado.utils.software_manager.manager import SoftwareManager
+
+
+# TODO: Need to push this to avocado utils later
+def get_efr2():
+    """
+    Read EFR2 from the AMD IOMMU features sysfs entry.
+
+    The file holds two ':' separated hex values: the longer is EFR, the
+    shorter is EFR2.
+
+    :return: EFR2 value, None if not an AMD platform
+    :rtype: int or None
+    :raise: OSError if the sysfs entry is missing or unreadable
+    :raise: ValueError if the sysfs entry is malformed
+    """
+    if cpu.get_vendor() != "amd":
+        return None
+
+    feature_regs = "/sys/class/iommu/ivhd0/amd-iommu/features"
+    features = genio.read_file(feature_regs).strip()
+
+    if ":" not in features:
+        raise ValueError(f"Unexpected format in {feature_regs}: {features}")
+
+    part1, part2 = features.split(":")
+    efr2_str = part2 if len(part1) > len(part2) else part1
+    return int(efr2_str, 16)
+
+
+def iommu_snp_mode_0_supported():
+    """
+    Check if AMD IOMMU SNP Page Mode 0 is supported, i.e. AMD Zen 6 (or
+    later) with EFR2[SNP_Page_Mode_0_Sup] (bit 13) set.
+
+    :return: True if SNP Page Mode 0 is supported, False otherwise
+    :rtype: bool
+    """
+    if (cpu.get_x86_amd_zen() or 0) < 6:
+        return False
+    try:
+        efr2 = get_efr2()
+    except (OSError, ValueError):
+        return False
+    return efr2 is not None and bool(efr2 & (1 << 13))
 
 
 class IommuTest(Test):
@@ -151,8 +195,9 @@ class IommuTest(Test):
         """
         Test device for unbind, change domain of device and bind
         """
-        if self.verify_snp_host():
-            self.cancel("IOMMU domain change is not supported on SNP hosts")
+        if self.verify_snp_host() and not iommu_snp_mode_0_supported():
+            self.cancel("IOMMU domain change to identity is not supported "
+                        "on SNP hosts without SNP Page Mode 0 support")
 
         for pci_addr in self.pci_devices.split(" "):
             driver, def_dom = self.get_params(pci_addr)
@@ -190,8 +235,9 @@ class IommuTest(Test):
         """
         Test device for unbind, change domain of group(n times) and bind
         """
-        if self.verify_snp_host():
-            self.cancel("IOMMU domain change is not supported on SNP hosts")
+        if self.verify_snp_host() and not iommu_snp_mode_0_supported():
+            self.cancel("IOMMU domain change to identity is not supported "
+                        "on SNP hosts without SNP Page Mode 0 support")
 
         for pci_addr in self.pci_devices.split(" "):
             driver, def_dom = self.get_params(pci_addr)
@@ -250,8 +296,9 @@ class IommuTest(Test):
         """
         Test device for unbind, change domain of group, bind and rescan
         """
-        if self.verify_snp_host():
-            self.cancel("IOMMU domain change is not supported on SNP hosts")
+        if self.verify_snp_host() and not iommu_snp_mode_0_supported():
+            self.cancel("IOMMU domain change to identity is not supported "
+                        "on SNP hosts without SNP Page Mode 0 support")
 
         for pci_addr in self.pci_devices.split(" "):
             driver, def_dom = self.get_params(pci_addr)
