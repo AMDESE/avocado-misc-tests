@@ -28,7 +28,20 @@ class SRSOTest(Test):
         """
         Setting the environment for the tests.
         """
+        filename = '/sys/devices/system/cpu/vulnerabilities/spec_rstack_overflow'
+        self.content = ""
+        try:
+            self.content = genio.read_file(filename)
+        except Exception as err:
+            self.fail("%s file access failed. %s" % (filename, err))
+
         if 'selftest' in str(self.name):
+            # The selftest only validates the Safe RET mitigation (Zen1-4).
+            # On other CPUs/mitigations (e.g. Zen5 with IBPB on VMEXIT) it
+            # exits immediately without measuring anything.
+            if 'Safe RET' not in self.content:
+                self.cancel("Safe RET mitigation not in use (%s); "
+                            "selftest not applicable" % self.content.strip())
             self.build_selftest()
 
     def build_selftest(self):
@@ -76,12 +89,7 @@ class SRSOTest(Test):
         """
         Check the vulnerability status from sysfs.
         """
-        filename = '/sys/devices/system/cpu/vulnerabilities/spec_rstack_overflow'
-        content = ""
-        try:
-            content = genio.read_file(filename)
-        except Exception as err:
-            self.fail("%s file access failed. %s" % (filename, err))
+        content = self.content
 
         # Since the vulnerability status depends on the kernel command line parameters,
         # we inform that as well to the user.
@@ -114,7 +122,14 @@ class SRSOTest(Test):
         results_path = os.path.join(self.outputdir, 'raw_output')
         with open(results_path, 'w') as r_file:
             r_file.write(log_output)
-        for line in open(results_path).readlines():
+        if result.exit_status != 0:
+            self.fail("srso exited with %s: %s"
+                      % (result.exit_status,
+                         result.stderr.decode('utf-8').strip()))
+        checked = False
+        with open(results_path) as r_file:
+            lines = r_file.readlines()
+        for line in lines:
             if not line.startswith('RET'):
                 continue
             match = re.search(r"\((\d+) retired <-> (\d+) mispredicted\)",
@@ -122,6 +137,9 @@ class SRSOTest(Test):
             if match:
                 retired_count = int(match.group(1))
                 mispredicted_count = int(match.group(2))
+                if retired_count == 0:
+                    self.fail("No RETs retired. Please check debug log")
+                checked = True
                 # The mispredicted and retired RETs should be almost equal if
                 # mitigation works. Safe value for the difference is considered
                 # to be 95%
@@ -131,6 +149,9 @@ class SRSOTest(Test):
                               % (retired_count, mispredicted_count))
             else:
                 self.fail("The selftest run failed. Please check debug log")
+        if not checked:
+            self.fail("The selftest printed no RET counts. "
+                      "Please check debug log")
 
     def tearDown(self):
         self.log.info('Cleaning up')
