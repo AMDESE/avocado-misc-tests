@@ -214,10 +214,16 @@ vfio. The following parameters apply under the vfio component:
 
 Issues :-
 
-  When running the full vfio selftest suite (subtest "all"), the upstream test
-  vfio_pci_irq_test.msi.enable_trigger_disable may fail on some NVMe
-  controllers (for example Non-Volatile memory controller: Samsung Electronics
-  Co Ltd NVMe SSD Controller SM981/PM981/PM983).
+  1. With intremap=off: vfio_pci_irq_test.msi.enable_trigger_disable
+     (vfio_pci_device_test) fails. x86 supports only one MSI vector, so the
+     ioctl returns 1 instead of 0. MSI-X is unaffected. This is expected and
+     cannot be fixed in the selftest, since 1 is also returned for genuine
+     vector shortages.
+
+  2. vfio_pci_sriov_uapi_test may fail with -ENOMEM when VF BARs are
+     unassigned (not enough MMIO for SR-IOV) on some NICs (for example
+     Mellanox Technologies MT27800 Family [ConnectX-5]). Workaround: boot
+     with pci=realloc. Not observed on NVMe.
 
 To run vfio smoke test with upstream code:
 
